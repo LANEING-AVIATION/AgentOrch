@@ -15,7 +15,17 @@ Edits stay in the open window by default. Add `--save` to save the entire docume
 
 ## Native Word automation
 
-The native adapter is available in `runtime/windows/word_native.ps1`. The former controller for JSON requests, section writes and PDF export is available in the Python history. The Java CLI currently supports the four operations above.
+The Java controller stages the PowerShell adapter, request, and any image files over authenticated SSH. It runs the adapter in the logged-in Windows user's session and cleans up the temporary task and files after execution.
+
+```sh
+./agentorch word NODE inspect DOCUMENT
+./agentorch word NODE com DOCUMENT request.json
+./agentorch word NODE section DOCUMENT section.json --save
+./agentorch word NODE sections DOCUMENT batch.json
+./agentorch word NODE pdf DOCUMENT review.pdf
+```
+
+A batch uses `{"start": 1, "sections": [...]}`, with the actual starting position from `inspect`. Each item contains a title, blocks and expected counts. PDF export writes a local file and does not save the Word document.
 
 Use inspect to obtain the version, current position, headings, and object counts. For COM discovery use a request such as
 
@@ -27,7 +37,7 @@ The root is document or application. Each step can read a property or call a met
 
 Use op get to return a scalar or inspect the returned COM object. Use op set with member and value to assign a property. These calls are for trusted operator input. Check the installed object model and method signatures before writing. A COM invocation can change the live document even if the caller does not save it.
 
-For section writes, use the inspected length as start, a title, an ordered blocks array and expected count increments for math, images, tables, endnotes and fields. Blocks can be paragraphs with a built-in style ID, text and optional Flat OPC paragraph containing OMML, embedded images, captions with SEQ fields, and tables. Use the notes array on a paragraph to anchor full references at matching text. Image files live beside the request file. For a batch, pass sections via WordSession.call, with a single initial start. Each section checks the resulting object counts before the next begins. Inspect before resuming after a failure. Word 2010 uses range deletion for a failed append. Word 2013 and later support custom undo records. Use --save only when requested.
+For section writes, use the inspected length as start, a title, an ordered blocks array and expected count increments for math, images, tables, endnotes and fields. Blocks can be paragraphs with a built-in style ID, text and optional Flat OPC paragraph containing OMML, embedded images, captions with SEQ fields, and tables. Use the notes array on a paragraph to anchor full references at matching text. Image files live beside the request file. For a batch, use the Java `sections` command with a single initial start. Each section checks the resulting object counts before the next begins. Inspect before resuming after a failure. Word 2010 uses range deletion for a failed append. Word 2013 and later support custom undo records. Use --save only when requested.
 
 The Java Word command uses the shared word_hidden.vbs launcher. Task Scheduler launches Windows Script Host in the desktop session, and the launcher starts the STA worker with window style 0 and waits for completion. Each request uses a private temporary working directory or a unique per-task filename. Use a single section batch for related edits to limit process startup overhead.
 

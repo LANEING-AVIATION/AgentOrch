@@ -1,6 +1,6 @@
 # AgentOrch node lifecycle
 
-For Word requests, use `./java/run-dashboard.sh word NODE list` from this project root. NODE accepts a registered name, mnemonic or MAC. Use `find DOCUMENT`, `append DOCUMENT TEXT` or `replace DOCUMENT SEARCH TEXT` in place of `list`. Pass arguments separately. Use `--save` only when saving is requested. The controller handles authentication. The Windows user must have Word open in their desktop session. See [Office control](docs/office-control.md).
+For Word requests, use `./java/run-dashboard.sh word NODE list` from this project root. NODE accepts a registered name, mnemonic or MAC. Use `find DOCUMENT`, `append DOCUMENT TEXT` or `replace DOCUMENT SEARCH TEXT` in place of `list`. Advanced commands include `inspect DOCUMENT`, `com DOCUMENT REQUEST.json`, `section DOCUMENT SECTION.json`, `sections DOCUMENT BATCH.json` and `pdf DOCUMENT OUTPUT.pdf`. Pass arguments separately. Use `--save` only when saving is requested. The controller handles authentication. The Windows user must have Word open in their desktop session. See [Office control](docs/office-control.md).
 
 Use the project skills under `skills/` when working on a node's lifecycle:
 

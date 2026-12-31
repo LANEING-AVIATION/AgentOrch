@@ -43,10 +43,12 @@ public final class Cli {
             return;
         }
         if (args.length < 3 || !args[0].equals("word")) {
-            throw new IOException("Usage: inventory | word NODE list|find|append|replace [arguments] [--save]");
+            throw new IOException("Usage: inventory | word NODE list|find|append|replace|inspect|com|section|sections|pdf [arguments] [--save]");
         }
         String node = resolve(info, args[1]);
-        String command = wordCommand(args);
+        boolean advanced=List.of("inspect","com","section","sections","pdf").contains(args[2]);
+        WordNative.Request request=advanced?WordNative.parse(args):null;
+        String command=advanced?null:wordCommand(args);
         List<JsonNode> routes = new ArrayList<>();
         for (JsonNode route : config.path("routes")) {
             if (route.path("target").asText().equals(node) && route.path("protocol").asText().equals("ssh")
@@ -62,7 +64,8 @@ public final class Cli {
             engine.probeTerminalRoutes(routes);
             for (JsonNode route : routes) {
                 if (engine.routeStatus(route.path("id").asText()).equals("online")) {
-                    runWord(config, route, command);
+                    if(advanced)WordNative.run(config,route,request);
+                    else runWord(config, route, command);
                     return;
                 }
             }
