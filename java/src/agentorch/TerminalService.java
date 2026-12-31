@@ -89,50 +89,10 @@ final class TerminalService {
         });
         Files.writeString(file,text.toString());return file;
     }
-    private static String atom(String value)throws IOException{
-        if(!value.matches("[A-Za-z0-9_@./:%+\\-]+"))throw new IOException("Unsafe SSH route parameter");
-        return value;
-    }
-    private static JsonNode route(JsonNode config,String id){
-        for(JsonNode item:items(config.path("routes")))if(s(item,"id").equals(id))return item;
-        return JSON.createObjectNode();
-    }
     static List<String> command(JsonNode config,JsonNode route,Path pins,String mode,String platform)
         throws IOException{
-        JsonNode credential=config.path("credentials").path(s(route,"credential"));
-        JsonNode settings=route.path("probe");
-        String password=s(credential,"password"),key=s(credential,"identity_file");
-        List<String> args=new ArrayList<>();
-        if(!password.isEmpty()){
-            String sshpass=System.getProperty("agentorch.sshpass","");
-            if(!Files.isExecutable(Path.of(sshpass)))throw new IOException("Password SSH adapter unavailable");
-            args.add(sshpass);args.add("-e");
-        }
-        args.addAll(List.of("ssh","-F","/dev/null",mode.equals("forward")||mode.equals("command")?"-T":"-tt","-p",Integer.toString(route.path("port").asInt(22)),
-            "-o","StrictHostKeyChecking=yes","-o","UserKnownHostsFile="+pins,
-            "-o","ConnectTimeout=4","-o","ConnectionAttempts=1",
-            "-o","ServerAliveInterval=15","-o","ServerAliveCountMax=2",
-            "-o","BatchMode="+(password.isEmpty()?"yes":"no")));
-        if(!key.isEmpty())args.addAll(List.of("-i",key,"-o","IdentitiesOnly=yes"));
-        String alias=settings.path("host_key_alias").asText(s(config.path("host_keys").path(s(route,"host_key")),"alias"));
-        if(!alias.isEmpty())args.addAll(List.of("-o","HostKeyAlias="+alias));
-        String proxy=s(settings,"proxy_route");
-        if(!proxy.isEmpty()){
-            JsonNode jump=route(config,proxy);
-            String jumpKey=s(config.path("credentials").path(s(jump,"credential")),"identity_file");
-            String jumpAlias=s(config.path("host_keys").path(s(jump,"host_key")),"alias");
-            if(jumpKey.isEmpty())throw new IOException("Proxy SSH identity unavailable");
-            String proxyCommand="ssh -F /dev/null -i "+atom(jumpKey)+" -o IdentitiesOnly=yes"+
-                " -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="+atom(pins.toString())+
-                (jumpAlias.isEmpty()?"":" -o HostKeyAlias="+atom(jumpAlias))+
-                " -p "+jump.path("port").asInt(22)+" -W "+atom(settings.path("proxy_endpoint").asText("%h:%p"))+
-                " "+atom(s(jump,"username"))+"@"+atom(s(jump,"endpoint"));
-            args.addAll(List.of("-o","ProxyCommand="+proxyCommand));
-        }
-        String username=password.isEmpty()?settings.path("username").asText(s(route,"username")):
-            credential.path("username").asText(s(route,"username"));
-        String endpoint=settings.path("endpoint").asText(s(route,"endpoint"));
-        args.add(username+"@"+endpoint);
+        List<String> args=SshRoute.command(config,route,pins,
+            mode.equals("standard")||mode.equals("interactive")?"terminal":"command");
         if(mode.equals("standard")&&platform.equals("windows")){
             String startup="""
                 $fetch=Get-Command fastfetch -ErrorAction SilentlyContinue
@@ -188,7 +148,7 @@ final class TerminalService {
         }
         ProbeEngine engine=new ProbeEngine(config,info,JSON.createObjectNode(),
             Path.of(System.getProperty("agentorch.sshpass","")));
-        engine.probeTerminalRoutes(candidates);
+        try {engine.probeTerminalRoutes(candidates);} finally {engine.close();}
         candidates.removeIf(route->!engine.routeStatus(s(route,"id")).equals("online"));
         candidates.sort(Comparator.comparingInt(r->r.path("via").isArray()?r.path("via").size():0));
         for(JsonNode candidate:candidates){

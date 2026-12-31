@@ -19,9 +19,22 @@ public final class Cli {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     public static void main(String[] args) throws IOException {
+        if (args.length == 3 && args[0].equals("profile")) {RelayProfile.run(args[1],args[2]); return;}
         Path directory = Path.of(System.getProperty("agentorch.auth"));
         JsonNode info = JSON.readTree(directory.resolve("AgentOrchInfo.json").toFile());
         JsonNode config = JSON.readTree(directory.resolve("AgentOrch.json").toFile());
+        SshAccess access = new SshAccess(config, info);
+        Registry registry=new Registry(directory,config,info);
+        if(args.length==0 || args.length==1 && args[0].equals("manage")) {Manage.run(directory); return;}
+        if(args.length==3 && args[0].equals("add")) {Enrollment.add(registry,args[1],args[2],new Manage(registry,new java.util.Scanner(System.in)));return;}
+        if(args.length==1 && args[0].equals("validate")) {registry.validate(); System.out.println("OK"); return;}
+        if(args.length==2 && args[0].equals("wsl")) {Guest.open(registry,args[1]); return;}
+        if (args.length == 1 && args[0].equals("reachable")) {access.list(); return;}
+        if (args.length == 2 && args[0].equals("proxy")) {access.proxy(args[1]); return;}
+        if (args.length == 1 && List.of("install-ssh","uninstall-ssh").contains(args[0])) {
+            access.install(Path.of(System.getProperty("user.home"),".ssh"),args[0].equals("install-ssh"));
+            return;
+        }
         if (args.length == 1 && args[0].equals("inventory")) {
             info.path("machines").fields().forEachRemaining(item -> {
                 JsonNode machine = item.getValue();

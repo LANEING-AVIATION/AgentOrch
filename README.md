@@ -1,35 +1,34 @@
 # AgentOrch
 
-AgentOrch is a Java 21 controller for a private computer topology. The local dashboard shows live links and opens SSH terminals, Windows desktop commands and RDP sessions. The controller uses the registered SSH host keys and credentials. Browser requests carry only node and route identifiers.
+AgentOrch lets people and AI agents connect to a remote computer cluster and operate command-line or interactive GUI sessions from one machine. Use ordinary SSH commands. AgentOrch selects a working route and handles the jumps and tunnels for you.
 
-## Start
+![AgentOrch live cluster dashboard](docs/images/dashboard.png)
 
-Use a Linux controller with JDK 21, Node.js and npm, OpenSSH, iproute2, curl and util-linux. Install sshpass for password-based SSH and FreeRDP with X11 for remote desktops. The Java classpath includes the Jackson libraries under java/lib. The launcher builds the web assets if missing.
+## Quick start
+
+Copy the [demo topology](examples/demo/) to a private directory. Replace the example endpoints, accounts, key paths and empty host-key lists with your own verified settings. Only entries in `ssh_allowlist` use AgentOrch.
 
 ```sh
 export AGENTORCH_AUTH_DIR="$HOME/.config/agentorch"
-./java/run-dashboard.sh
+./agentorch install-ssh
+./agentorch reachable
+ssh dev@worker
 ```
 
-Open http://localhost:8765. Set AGENTORCH_PORT to change the port. Keep the two private JSON files described in the [topology schema](docs/topology-schema.md) outside the checkout. For an empty topology, start with the two files in examples/empty and populate them using the schema.
+The example worker can be reached directly or through a relay and a cluster manager. OpenSSH handles the final login. Other hosts keep their usual SSH configuration. Run `./agentorch uninstall-ssh` to remove the integration.
 
-## Controller commands
+Start the [live dashboard](http://localhost:8765) with `./java/run-dashboard.sh`. Open a node to use its terminal or connect to its Windows desktop.
 
-```sh
-./java/run-dashboard.sh inventory
-./java/run-dashboard.sh word NODE list
-./java/run-dashboard.sh word NODE find document.docx
-```
+## What to expect
 
-See [Office control](docs/office-control.md), [interactive Windows automation](docs/interactive-gui.md) and [relay configuration](docs/ssh-runtime.md).
+- **Display** · Windows RDP uses a 1600×1024 desktop and supports GFX. Image quality and responsiveness depend on the host and network.
+- **Latency** · Candidate routes are checked before connecting. SSH setup and the first RDP frame can take longer over a relay. Once connected, interactive traffic flows through the selected route.
+- **Security** · Exact user and host allowlists, pinned SSH host keys and controller-held credentials. Node traffic goes through registered endpoints.
+- **Recovery** · Connections can try a different registered route when a candidate fails. Native relay supervisors restart failed tunnels. Reconnect an interrupted session to select a route again.
 
-The Java release includes the dashboard, inventory, SSH, RDP and basic Word operations. The earlier Python snapshot is in commit dc999bb. Its numbered lifecycle menu, enrollment, WSL shell, profile compiler and advanced Word CLI have yet to be ported. The dashboard uses React and browser JavaScript. The node runtime uses native Windows and Linux scripts.
+## Prerequisites
 
-## Checks
+- **Controller** · Linux, Java 21, OpenSSH and a private [topology](docs/topology-schema.md). Use Node.js and npm to build the dashboard, FreeRDP for RDP and CodexNV for agent-driven GUI automation.
+- **Nodes** · OpenSSH and Bash on Linux or PowerShell on Windows. The [Windows interactive runtime](docs/interactive-gui.md) runs desktop commands in the logged-in user's session. Nodes need neither Java nor Python.
 
-```sh
-npm --prefix dashboard ci
-npm --prefix dashboard run build
-node dashboard/layout.test.cjs
-./java/run-dashboard.sh inventory
-```
+[Node management](docs/management.md) · [Relay runtime](docs/ssh-runtime.md) · [Office control](docs/office-control.md)

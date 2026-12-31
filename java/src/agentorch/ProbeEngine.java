@@ -31,7 +31,7 @@ final class ProbeEngine {
     private final Path sshpass;
     private final Path knownHosts;
     private final Map<String,JsonNode> routes=new HashMap<>();
-    private final Map<String,String> live=new HashMap<>();
+    private final Map<String,String> live=new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String,String> pathCache=new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String,Boolean> rdpCandidates=new java.util.concurrent.ConcurrentHashMap<>();
     private final Semaphore limit=new Semaphore(12);
@@ -93,50 +93,15 @@ final class ProbeEngine {
     }
 
     private List<String> ssh(JsonNode route,String remoteCommand,boolean stream) {
-        JsonNode credential=config.path("credentials").path(s(route,"credential"));
-        JsonNode pin=config.path("host_keys").path(s(route,"host_key"));
-        JsonNode settings=route.path("probe");
-        String key=s(credential,"identity_file"),password=s(credential,"password");
-        List<String> command=new ArrayList<>();
-        if (!password.isEmpty()&&Files.isExecutable(sshpass)) {
-            command.add(sshpass.toString());command.add("-e");
-        }
-        command.addAll(List.of("ssh","-F","/dev/null","-p",Integer.toString(route.path("port").asInt(22)),
-                               "-o","BatchMode="+(password.isEmpty()?"yes":"no"),
-                               "-o","StrictHostKeyChecking=yes","-o","UserKnownHostsFile="+knownHosts,
-                               "-o","ConnectTimeout=3",
-                               "-o","ConnectionAttempts=1"));
-        if (!key.isEmpty())command.addAll(List.of("-i",key,"-o","IdentitiesOnly=yes"));
-        String alias=settings.path("host_key_alias").asText(s(pin,"alias"));
-        if (!alias.isEmpty())command.addAll(List.of("-o","HostKeyAlias="+alias));
-        if (settings.path("identity_only").asBoolean())command.addAll(List.of("-o","PreferredAuthentications=none"));
-        String proxy=s(settings,"proxy_route");
-        if (!proxy.isEmpty()) {
-            JsonNode jump=routes.get(proxy);
-            if (jump!=null) {
-                String jumpKey=s(config.path("credentials").path(s(jump,"credential")),"identity_file");
-                String jumpAlias=s(config.path("host_keys").path(s(jump,"host_key")),"alias");
-                if (!jumpKey.isEmpty()) {
-                    String proxyCommand="ssh -F /dev/null -i "+jumpKey+
-                        " -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"+
-                        " -o UserKnownHostsFile="+knownHosts+
-                        (jumpAlias.isEmpty()?"":" -o HostKeyAlias="+jumpAlias)+
-                        " -p "+jump.path("port").asInt(22)+" -W "+settings.path("proxy_endpoint").asText("%h:%p")+
-                        " "+s(jump,"username")+"@"+s(jump,"endpoint");
-                    command.addAll(List.of("-o","ProxyCommand="+proxyCommand));
-                }
-            }
-        }
-        String user=s(route,"username");
-        if (!password.isEmpty())user=s(credential,"username").isEmpty()?user:s(credential,"username");
-        else if (!s(settings,"username").isEmpty())user=s(settings,"username");
-        String endpoint=settings.path("endpoint").asText(s(route,"endpoint"));
-        command.add(user+"@"+endpoint);
-        if (!stream)command.add(remoteCommand);
-        return command;
+        try {
+            List<String> command=SshRoute.command(config,route,knownHosts,"command");
+            if(!stream)command.add(remoteCommand);
+            return command;
+        }catch(IOException error){return List.of();}
     }
 
     private String routeProbe(JsonNode route) {
+        if(route.path("disabled").asBoolean())return "offline";
         String protocol=s(route,"protocol"),endpoint=route.path("probe").path("endpoint").asText(s(route,"endpoint"));
         int port=route.path("port").asInt(0);
         if (protocol.equals("ssh")) {
@@ -255,6 +220,7 @@ final class ProbeEngine {
                     if(s(info.path("machines").path(source),"platform").equals("windows"))
                         return windowsOutboundIdentity(element,route).equals("online");
                     List<String> command=ssh(route,"",true);
+                    if(command.isEmpty())return false;
                     command.add(command.size()-1,"-W");command.add(command.size()-1,target+":"+element.path("port").asInt(22));
                     Output output=run(command,4,Map.of(),new byte[0]);
                     return output.code()==0&&output.text().startsWith("SSH-");

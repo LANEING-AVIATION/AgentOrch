@@ -1,0 +1,20 @@
+{
+  "machines": {
+    "02:00:00:00:00:01":{"name":"local","mnemonic":"Controller","platform":"linux","aliases":[{"type":"mac","value":"02:00:00:00:00:01"}],"projects":["demo"]},
+    "02:00:00:00:00:02":{"name":"relay","mnemonic":"Relay","platform":"linux","aliases":[{"type":"mac","value":"02:00:00:00:00:02"}],"projects":["demo"]},
+    "02:00:00:00:00:03":{"name":"studio","mnemonic":"Studio","platform":"windows","aliases":[{"type":"mac","value":"02:00:00:00:00:03"}],"projects":["demo"]},
+    "02:00:00:00:00:04":{"name":"manager","mnemonic":"Manager","platform":"linux","cluster":"build","aliases":[{"type":"mac","value":"02:00:00:00:00:04"}],"projects":["demo"]},
+    "02:00:00:00:00:05":{"name":"worker","mnemonic":"Worker","platform":"linux","cluster":"build","aliases":[{"type":"mac","value":"02:00:00:00:00:05"}],"projects":["demo"]}
+  },
+  "mac_index": {
+    "02:00:00:00:00:01":"02:00:00:00:00:01",
+    "02:00:00:00:00:02":"02:00:00:00:00:02",
+    "02:00:00:00:00:03":"02:00:00:00:00:03",
+    "02:00:00:00:00:04":"02:00:00:00:00:04",
+    "02:00:00:00:00:05":"02:00:00:00:00:05"
+  },
+  "projects":{"demo":{"name":"Demo"}},
+  "clusters":{"build":{"name":"Build cluster","manager":"02:00:00:00:00:04","members":["02:00:00:00:00:04","02:00:00:00:00:05"]}},
+  "subnets":{"campus":{"name":"Campus","members":["02:00:00:00:00:03","02:00:00:00:00:04","02:00:00:00:00:05"]},"lab":{"name":"Lab","parent":"campus","members":["02:00:00:00:00:03"]}},
+  "network_links":[]
+}

@@ -1,0 +1,40 @@
+{
+  "nodes": {
+    "02:00:00:00:00:01": {"kind":"computer","platform":"linux"},
+    "02:00:00:00:00:02": {"kind":"computer","platform":"linux"},
+    "02:00:00:00:00:03": {"kind":"computer","platform":"windows"},
+    "02:00:00:00:00:04": {"kind":"computer","platform":"linux"},
+    "02:00:00:00:00:05": {"kind":"computer","platform":"linux"},
+    "cluster:build": {"kind":"cluster"}
+  },
+  "elements": [
+    {"id":"lan","source_mac":"02:00:00:00:00:01","target":"02:00:00:00:00:05","target_ip":"192.0.2.5","port":22,"protocol":"ssh"},
+    {"id":"outbound","source_mac":"02:00:00:00:00:04","target":"02:00:00:00:00:02","target_ip":"203.0.113.2","port":22,"protocol":"ssh"},
+    {"id":"worker","source_mac":"02:00:00:00:00:04","target":"02:00:00:00:00:05","target_ip":"192.0.2.5","port":22,"protocol":"ssh"}
+  ],
+  "ssh_allowlist": [
+    {"user":"dev","host":"worker","target":"02:00:00:00:00:05"},
+    {"user":"dev","host":"studio","target":"02:00:00:00:00:03"}
+  ],
+  "routes": [
+    {"id":"relay","target":"02:00:00:00:00:02","protocol":"ssh","endpoint":"203.0.113.2","port":22,"username":"relay","credential":"relay_key","host_key":"relay"},
+    {"id":"manager","target":"02:00:00:00:00:04","protocol":"ssh","endpoint":"127.0.0.1","port":22004,"username":"ops","credential":"manager_key","host_key":"manager","via":["02:00:00:00:00:02"],"probe":{"proxy_route":"relay"}},
+    {"id":"worker-lan","target":"02:00:00:00:00:05","protocol":"ssh","endpoint":"192.0.2.5","port":22,"username":"dev","credential":"worker_key","host_key":"worker"},
+    {"id":"worker-jump","target":"02:00:00:00:00:05","protocol":"ssh","endpoint":"192.0.2.5","port":22,"username":"dev","credential":"worker_key","host_key":"worker","via":["02:00:00:00:00:02","02:00:00:00:00:04"],"probe":{"proxy_route":"manager"}},
+    {"id":"studio-relay","target":"02:00:00:00:00:03","protocol":"ssh","endpoint":"127.0.0.1","port":22003,"username":"dev","credential":"studio_key","host_key":"studio","via":["02:00:00:00:00:02"],"probe":{"proxy_route":"relay"}}
+  ],
+  "credentials": {
+    "relay_key":{"identity_file":"/example/keys/relay"},
+    "manager_key":{"identity_file":"/example/keys/manager"},
+    "studio_key":{"identity_file":"/example/keys/studio"},
+    "worker_key":{"identity_file":"/example/keys/worker"}
+  },
+  "host_keys": {
+    "relay":{"alias":"relay.example","keys":[]},
+    "studio":{"alias":"studio.example","keys":[]},
+    "manager":{"alias":"manager.example","keys":[]},
+    "worker":{"alias":"worker.example","keys":[]}
+  },
+  "rdp_sessions":{"02:00:00:00:00:03":{"username":"dev","password_mode":"prompt","graphics":"gfx","candidates":[]}},
+  "tunnels":{}
+}

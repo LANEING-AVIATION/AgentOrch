@@ -3,6 +3,7 @@ set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_root"
+if [[ $# -gt 0 ]]; then exec ./agentorch "$@"; fi
 jdk="$project_root/.runtime/jdk21"
 if [[ ! -x "$jdk/bin/java" ]]; then jdk="${JAVA_HOME:-}"; fi
 if [[ ! -x "$jdk/bin/java" ]]; then
@@ -26,9 +27,6 @@ fi
 mkdir -p "$project_root/java/build"
 "$jdk/bin/javac" --release 21 -cp "$project_root/java/lib/*" -d "$project_root/java/build" \
   "$project_root"/java/src/agentorch/*.java
-if [[ $# -gt 0 ]]; then
-  exec "$jdk/bin/java" -cp "$classpath" -Dagentorch.auth="$auth" -Dagentorch.sshpass="$sshpass" agentorch.Cli "$@"
-fi
 exec "$jdk/bin/java" -cp "$classpath" \
   -Dagentorch.project="$project_root" \
   -Dagentorch.auth="$auth" \

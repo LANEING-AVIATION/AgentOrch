@@ -1,0 +1,225 @@
+{
+  "SCHEMAS": {
+    "machines": {
+      "name": "text",
+      "mnemonic": "text",
+      "services": "text",
+      "access_classification": "choice:public,private",
+      "platform": "choice:windows,linux",
+      "aliases": "list:alias",
+      "operating_systems": "list:platform",
+      "projects": "list:project",
+      "parent": "ref:machine",
+      "virtualization": "choice:hyper_v,wsl2,third_party",
+      "wsl": "dict:wsl",
+      "cluster": "ref:cluster"
+    },
+    "routes": {
+      "id": "text",
+      "target": "ref:machine",
+      "protocol": "choice:ssh,winrm,tcp",
+      "endpoint": "text",
+      "port": "port",
+      "username": "text",
+      "credential": "ref:credential",
+      "host_key": "ref:host_key",
+      "via": "list:machine",
+      "probe": "dict:probe",
+      "ssh_session_mode": "choice:standard,interactive",
+      "terminal_profile": "text",
+      "network_mode": "choice:nat_forward",
+      "source_operating_system": "choice:windows,linux",
+      "target_operating_system": "choice:windows,linux",
+      "disabled": "bool"
+    },
+    "network_links": {
+      "id": "text",
+      "from": "ref:machine",
+      "to": "ref:machine",
+      "direction": "choice:forward,reverse,bidirectional",
+      "label": "text",
+      "evidence": "text",
+      "status_probe": "text",
+      "reverse_route_ids": "list:route",
+      "physical_endpoint": "bool"
+    },
+    "outbound_paths": {
+      "id": "text",
+      "source": "ref:machine",
+      "target": "ref:machine",
+      "direction": "choice:forward,reverse",
+      "source_interface": "text",
+      "source_address": "text",
+      "network_boundary": "text",
+      "endpoint": "text",
+      "port": "port",
+      "probe_via": "ref:route"
+    },
+    "elements": {
+      "id": "text",
+      "source_mac": "text",
+      "target_ip": "text",
+      "network_mode": "choice:bridged,dedicated,host_only,isolated,nat",
+      "target": "ref:machine",
+      "protocol": "choice:ssh,winrm",
+      "port": "port"
+    },
+    "clusters": {
+      "name": "text",
+      "manager": "ref:machine",
+      "members": "list:machine"
+    },
+    "subnets": {
+      "name": "text",
+      "members": "list:machine",
+      "parent": "ref:subnet",
+      "evidence": "text"
+    },
+    "projects": {
+      "name": "text"
+    },
+    "rdp_sessions": {
+      "username": "text",
+      "password_mode": "text",
+      "confirm_empty_login": "bool",
+      "graphics": "choice:legacy,modern",
+      "security": "text",
+      "certificate": "text",
+      "color_depth": "port",
+      "lease_seconds": "port",
+      "candidates": "list:candidate",
+      "before_connect": "dict:before_connect"
+    },
+    "credentials": {
+      "method": "text",
+      "username": "text",
+      "password": "secret",
+      "private_key": "secret",
+      "identity_file": "text",
+      "token": "secret",
+      "shared_secret": "secret"
+    },
+    "host_keys": {
+      "alias": "text",
+      "keys": "list:key"
+    },
+    "tunnels": {
+      "protocol": "text",
+      "relay": "ref:machine",
+      "bind_endpoint": "text",
+      "bind_port": "port",
+      "credential": "ref:credential",
+      "forwards": "list:tunnel_forward",
+      "server_endpoint": "text",
+      "server_port": "port",
+      "service_name": "text",
+      "ssh_forward": "dict:tunnel_forward"
+    },
+    "ssh_allowlist": {
+      "host": "text",
+      "user": "text",
+      "target": "ref:machine"
+    }
+  },
+  "NESTED": {
+    "wsl": {
+      "distribution": "text",
+      "user": "text"
+    },
+    "alias": {
+      "type": "choice:mac,network_device",
+      "value": "text",
+      "interface": "text",
+      "scope": "text"
+    },
+    "candidate": {
+      "endpoint": "text",
+      "port": "port",
+      "access_route": "ref:route"
+    },
+    "probe": {
+      "expected_hostname": "text",
+      "dynamic_address": "text",
+      "proxy_route": "ref:route",
+      "proxy_endpoint": "text",
+      "identity_only": "bool",
+      "username": "text",
+      "host_key_alias": "text",
+      "endpoint": "text"
+    },
+    "before_connect": {
+      "action": "choice:windows_display_idle",
+      "access_route": "ref:route",
+      "seconds": "port"
+    },
+    "forward": {
+      "direction": "choice:local,remote",
+      "bind": "text",
+      "listen_port": "port",
+      "target_host": "text",
+      "target_port": "port"
+    },
+    "tunnel_forward": {
+      "local_port": "port",
+      "remote_port": "port"
+    },
+    "key": {
+      "algorithm": "text",
+      "public_key": "text"
+    }
+  },
+  "COLLECTIONS": [
+    [
+      "machines",
+      "计算机"
+    ],
+    [
+      "routes",
+      "管理路由"
+    ],
+    [
+      "elements",
+      "网卡到目标 IP 的连接"
+    ],
+    [
+      "network_links",
+      "拓扑连线"
+    ],
+    [
+      "outbound_paths",
+      "旧版网卡路径"
+    ],
+    [
+      "clusters",
+      "集群"
+    ],
+    [
+      "subnets",
+      "子网"
+    ],
+    [
+      "projects",
+      "项目"
+    ],
+    [
+      "rdp_sessions",
+      "RDP 会话"
+    ],
+    [
+      "credentials",
+      "凭据"
+    ],
+    [
+      "host_keys",
+      "主机密钥"
+    ],
+    [
+      "tunnels",
+      "隧道"
+    ],
+    [
+      "ssh_allowlist",
+      "SSH 白名单"
+    ]
+  ]
+}

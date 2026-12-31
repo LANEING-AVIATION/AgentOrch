@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+cd "$root"
+jdk="$root/.runtime/jdk21"
+if [[ ! -x "$jdk/bin/java" ]]; then jdk="${JAVA_HOME:-}"; fi
+if [[ ! -x "$jdk/bin/java" ]]; then jdk=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")"); fi
+auth="${AGENTORCH_AUTH_DIR:-$HOME/.config/agentorch}"
+if [[ -z "${AGENTORCH_AUTH_DIR:-}" && -d "$root/private" && -d "$HOME/TPDIR/DS/Auth/Orch" ]]; then
+  auth="$HOME/TPDIR/DS/Auth/Orch"
+fi
+sshpass="$root/.runtime/sshpass"
+if [[ ! -x "$sshpass" ]]; then sshpass=$(command -v sshpass || true); fi
+build="$root/java/build"
+mkdir -p "$build"
+if [[ ! -f "$build/agentorch/Cli.class" ]] || [[ -n $(find java/src -name '*.java' -newer "$build/agentorch/Cli.class" -print -quit) ]]; then
+  "$jdk/bin/javac" --release 21 -cp 'java/lib/*' -d "$build" java/src/agentorch/*.java
+fi
+exec "$jdk/bin/java" -cp "$build:$root/java/lib/*" -Dagentorch.auth="$auth" -Dagentorch.sshpass="$sshpass" -Dagentorch.project="$root" agentorch.Cli "$@"
