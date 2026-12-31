@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui,sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: Canvas; color: CanvasText; }
+    #view { position: relative; width: 100vw; height: 100vh; overflow: hidden; touch-action: none; }
+    #project-filter { position:fixed; z-index:6; top:14px; left:14px; min-width:150px;
+      padding:7px 10px; border:1px solid #9aaec3; border-radius:6px;
+      background:Canvas; color:CanvasText; font:14px system-ui,sans-serif; }
+    #world { position: absolute; width: 1300px; height: 850px; transform-origin: 0 0; }
+    #frames, #links { position: absolute; left:0; top:0; width: 1300px; height: 850px; pointer-events:none; overflow:visible; }
+    #frames { z-index:0; } #links { z-index:1; }
+    .subnet-frame { position:absolute; z-index:0; pointer-events:none; }
+    .subnet-label { position:absolute; font-size:var(--subnet-label-size,50px); line-height:1.1;
+      color:#537ba2; opacity:.48; background:none; padding:0;
+      overflow:visible; white-space:nowrap; }
+    .subnet-frame[data-subnet="laboratory"] .subnet-label { color:#99723e; }
+    #cards { position:absolute; inset:0; z-index:3; }
+    .part { position:absolute; width:190px; height:210px; user-select:none; }
+    .part[data-mounted="true"] { transition:left .22s ease,top .22s ease,width .22s ease,height .22s ease; }
+    .part[data-state="unknown"], .part[data-state="offline"] { opacity: .42; }
+    .card-frame { display:block; width:100%; height:100%; border:0; background:transparent; }
+    .route-base, .route-flow { fill:none; stroke-width:2.5; vector-effect:non-scaling-stroke; stroke-linecap:round; }
+    .route-flow { stroke:#72dcc0; stroke-dasharray:10 10; }
+    .route-flow[data-flow="forward"] { animation:flow-forward .8s linear infinite; }
+    .route-flow[data-flow="reverse"] { animation:flow-reverse .8s linear infinite; }
+    @keyframes flow-forward { to { stroke-dashoffset:-20; } }
+    @keyframes flow-reverse { to { stroke-dashoffset:20; } }
+    #detail-view { position:fixed; inset:0; z-index:10; width:100%; height:100%; border:0;
+      background:transparent; display:none; }
+  </style>
+</head>
+<body>
+  <div id="view">
+    <select id="project-filter" aria-label="按项目筛选"><option value="">全部项目</option></select>
+    <div id="world"><svg id="frames" aria-hidden="true"></svg><svg id="links" aria-label="连接"></svg><div id="cards"></div></div>
+    <iframe id="detail-view" title="节点详情" src="/detail.html"></iframe>
+  </div>
+  <script src="/layout.js"></script>
+  <script>
+    let WIDTH = 1300, HEIGHT = 850;
+    const STEP = 10;
+    const view = document.getElementById('view');
+    const world = document.getElementById('world');
+    const SVG_NS='http://www.w3.org/2000/svg';
+    const framesSvg=document.getElementById('frames'),linksSvg=document.getElementById('links');
+    const cardsLayer=document.getElementById('cards');
+    const detailView = document.getElementById('detail-view');
+    const projectSelect=document.getElementById('project-filter');
+    let projectFilter='';
+    let detailReady=false,detailNode=null;
+    detailView.addEventListener('load',()=>{detailReady=true;updateDetail();});
+    const labelMeasure=document.createElement('canvas').getContext('2d');
+    let graph = {nodes: [], edges: [], clusters: {}, subnets: {}}, state = {states: {}, routes: {}};
+    const cards=new Map();
+    const expanded = new Set(JSON.parse(sessionStorage.getItem('agentorch-expanded')||'[]'));
+    let refreshing = false;
+    let zoom = 1, dx = 0, dy = 0, drag = null, paths = [], layoutNodes = [], routeVisuals=[], currentScale=1;
+
+    function box(node) {
+      const width = node.card_width || 190;
+      const height = node.card_height || 210;
+      return {left: node.x-width/2, right: node.x+width/2,
+        top: node.y-height/2, bottom: node.y+height/2, width, height};
+    }
+    function by(id) { return graph.nodes.find(node => node.id === id); }
+    function inProject(node) {
+      if(!projectFilter)return true;
+      if(node.projects?.includes(projectFilter))return true;
+      return graph.nodes.some(candidate=>candidate.projects?.includes(projectFilter)&&
+        (()=>{let current=candidate,seen=new Set();while(current?.parent&&!seen.has(current.id)){
+          seen.add(current.id);if(current.parent===node.id)return true;current=by(current.parent);
+        }return false;})());
+    }
+    function visible(node) {
+      if(!node||!inProject(node))return false;
+      const seen=new Set();
+      while(node.parent){
+        if(seen.has(node.id)||!expanded.has(node.parent))return false;
+        seen.add(node.id);node=by(node.parent);
+        if(!node)return false;
+      }
+      return true;
+    }
+    function visibleEdges() {
+      const ancestor=id=>{
+        let node=by(id);
+        while(node&&!visible(node))node=by(node.parent);
+        return node?.id;
+      };
+      const edges=[];
+      const visiblePairs=new Map();
+      for(const edge of graph.edges){
+        if(edge.visual===false)continue;
+        if(edge.physical_endpoint&&(!visible(by(edge.from))||!visible(by(edge.to))))continue;
+        let from=edge.physical_endpoint?edge.from:
+          externalClusterEndpoint(edge.from,edge.to,by)||ancestor(edge.from);
+        let to=edge.physical_endpoint?edge.to:
+          externalClusterEndpoint(edge.to,edge.from,by)||ancestor(edge.to);
+        const source=by(edge.from),target=by(edge.to);
+        if(source?.type==='dual_computer'&&expanded.has(source.id)){
+          const system=graph.nodes.find(node=>node.parent===source.id&&
+            (edge.source_os?node.name===edge.source_os:node.active));
+          if(system)from=system.id;
+        }
+        if(target?.type==='dual_computer'&&expanded.has(target.id)){
+          const system=graph.nodes.find(node=>node.parent===target.id&&
+            (edge.target_os?node.name===edge.target_os:node.active));
+          if(system)to=system.id;
+        }
+        if(!from||!to||from===to)continue;
+        const pair=[from,to].sort().join('|');
+        const prior=visiblePairs.get(pair);
+        const projected={...edge,from,to};
+        if(!prior){
+          visiblePairs.set(pair,projected);
+          edges.push(projected);
+        }else if(edge.direct_ssh&&!prior.direct_ssh){
+          edges[edges.indexOf(prior)]=projected;
+          visiblePairs.set(pair,projected);
+        }else if(edge.direct_ssh&&prior.direct_ssh){
+          edges.push(projected);
+        }
+      }
+      for(const node of graph.nodes.filter(node=>node.parent&&visible(node)))
+        if(!edges.some(edge=>edge.from===node.parent&&edge.to===node.id))
+          edges.push({id:'dependent_'+node.id,from:node.parent,to:node.id,kind:'dependency'});
+      return edges;
+    }
+    function fit() {
+      const padding=20;
+      const base=Math.min((view.clientWidth-padding*2)/WIDTH,(view.clientHeight-padding*2)/HEIGHT);
+      const scale=Math.max(.1,base)*zoom;
+      currentScale=scale;
+      world.style.setProperty('--fixed-border',1.5/scale+'px');
+      world.style.setProperty('--fixed-control-border',1/scale+'px');
+      world.style.setProperty('--subnet-label-size',50/scale+'px');
+      world.style.transform=`translate(${(view.clientWidth-WIDTH*scale)/2+dx}px,${(view.clientHeight-HEIGHT*scale)/2+dy}px) scale(${scale})`;
+      for(const shape of framesSvg.children)shape.setAttribute('stroke-width',1.5/scale);
+      for(const shape of linksSvg.children)shape.setAttribute('stroke-width',2.5/scale);
+      for(const record of cards.values())sendScale(record);
+    }
+    function buildPaths() {
+      const subnetRoots=new Map();
+      for(const [id,subnet] of Object.entries(graph.subnets||{}).sort((a,b)=>
+        Number(Boolean(a[1].parent))-Number(Boolean(b[1].parent))))
+        for(const member of subnet.members||[]){
+          let node=by(member);
+          while(node&&!visible(node))node=by(node.parent);
+          if(node&&!node.is_local){
+            subnetRoots.set(node.id,id);
+            let ancestor=by(node.parent);
+            while(ancestor&&!ancestor.is_local){
+              if(!subnetRoots.has(ancestor.id))subnetRoots.set(ancestor.id,id);
+              ancestor=by(ancestor.parent);
+            }
+          }
+        }
+      const groupOf=node=>{
+        let current=node;
+        while(current){if(subnetRoots.has(current.id)){
+            const path=[];let id=subnetRoots.get(current.id);
+            while(id&&graph.subnets[id]){path.unshift(id);id=graph.subnets[id].parent;}
+            return path.join('/');
+          }
+          current=by(current.parent);}
+        return null;
+      };
+      labelMeasure.font='700 17px system-ui';
+      const nodes=graph.nodes.filter(visible).map(node=>({...node,
+        card_width:Math.max(190,Math.ceil(labelMeasure.measureText(node.mnemonic||'').width)+24),
+        card_height:210,
+        layout_group:groupOf(node),
+        child_count:graph.nodes.filter(child=>child.parent===node.id).length}));
+      const viewport={width:view.clientWidth,height:view.clientHeight};
+      const scaleFor=(w,h)=>Math.max(.1,Math.min((viewport.width-40)/w,(viewport.height-40)/h))*zoom;
+      const labelPaths=Object.fromEntries(Object.entries(graph.subnets||{}).map(([id,subnet])=>{
+        const parts=[],seen=new Set();let current=id;
+        while(current&&graph.subnets[current]&&!seen.has(current)){
+          seen.add(current);parts.unshift(current);current=graph.subnets[current].parent;
+        }
+        return [parts.join('/'),subnet.name];
+      }));
+      const metrics=scale=>{
+        labelMeasure.font='50px system-ui';
+        return {widths:Object.fromEntries(Object.entries(labelPaths).map(([path,name])=>
+                  [path,(labelMeasure.measureText(name).width+6)/scale])),
+                heights:Object.fromEntries(Object.keys(labelPaths).map(path=>[path,55/scale]))};
+      };
+      let scale=scaleFor(WIDTH,HEIGHT),result;
+      for(let pass=0;pass<2;pass++){
+        const {widths,heights}=metrics(scale);
+        const input=nodes.map(node=>({...node,subnet_label_min_widths:widths,
+                                     subnet_label_min_heights:heights}));
+        result=calculateTopology(input,visibleEdges(),state,
+          graph.nodes.find(node=>node.is_local)?.id||nodes[0]?.id,viewport);
+        const next=scaleFor(result.width,result.height);
+        if(next>=scale*.97)break;
+        scale=next;
+      }
+      WIDTH=result.width;HEIGHT=result.height;
+      world.style.width=WIDTH+'px';world.style.height=HEIGHT+'px';
+      for(const svg of [framesSvg,linksSvg]){
+        svg.setAttribute('viewBox',`0 0 ${WIDTH} ${HEIGHT}`);
+        svg.setAttribute('width',WIDTH);svg.setAttribute('height',HEIGHT);
+        svg.style.width=WIDTH+'px';svg.style.height=HEIGHT+'px';
+      }
+      for(const node of result.nodes)Object.assign(by(node.id),
+        {x:node.x,y:node.y,card_width:node.card_width,card_height:node.card_height});
+      paths=result.paths;layoutNodes=result.nodes;
+      world.dataset.routed=String(result.diagnostics.routed);
+      world.dataset.expected=String(result.diagnostics.expected);
+      world.dataset.bridges=String(result.diagnostics.bridges);
+      world.dataset.totalLength=String(result.diagnostics.length);
+      world.dataset.unrouted=String(result.diagnostics.unrouted);
+      world.dataset.fill=String(result.diagnostics.fill);
+      world.dataset.moves=String(result.diagnostics.moves);
+    }
+    function drawSubnets() {
+      const frames=subnetFrames(layoutNodes);
+      const pathOf=id=>{
+        const parts=[],seen=new Set();
+        while(id&&graph.subnets[id]&&!seen.has(id)){
+          seen.add(id);parts.unshift(id);id=graph.subnets[id].parent;
+        }
+        return parts.join('/');
+      };
+      for(const [id,subnet] of Object.entries(graph.subnets||{})) {
+        const frameBox=frames.get(pathOf(id));if(!frameBox)continue;
+        const shape=document.createElementNS(SVG_NS,'rect');
+        const laboratory=Boolean(subnet.parent);
+        for(const [key,value] of Object.entries({x:frameBox.left,y:frameBox.top,
+          width:frameBox.right-frameBox.left,height:frameBox.bottom-frameBox.top,
+          rx:frameBox.radius,ry:frameBox.radius}))shape.setAttribute(key,value);
+        shape.setAttribute('fill',laboratory?'#ae8d57':'#648fbb');
+        shape.setAttribute('fill-opacity','.035');
+        shape.setAttribute('stroke',laboratory?'#ae8d57':'#648fbb');
+        shape.setAttribute('stroke-width','1.5');shape.setAttribute('stroke-dasharray','6 4');
+        shape.setAttribute('vector-effect','non-scaling-stroke');framesSvg.append(shape);
+        const frame=document.createElement('div');frame.className='subnet-frame';frame.dataset.subnet=id;
+        frame.style.cssText=`left:${frameBox.left}px;top:${frameBox.top}px;width:${frameBox.right-frameBox.left}px;height:${frameBox.bottom-frameBox.top}px;--corner-radius:${frameBox.radius}px`;
+        const label=document.createElement('span');label.className='subnet-label';
+        label.style.left=frameBox.radius+2+'px';label.style.top=frameBox.radius+2+'px';
+        label.textContent=subnet.name;frame.append(label);world.append(frame);
+      }
+    }
+    function arcD(arc,offset) {
+      const radius=arc.radius+offset,end=arc.start+arc.delta;
+      const startX=arc.cx+radius*Math.cos(arc.start),startY=arc.cy+radius*Math.sin(arc.start);
+      const endX=arc.cx+radius*Math.cos(end),endY=arc.cy+radius*Math.sin(end);
+      return `M ${startX} ${startY} A ${radius} ${radius} 0 0 ${arc.delta>=0?1:0} ${endX} ${endY}`;
+    }
+    function drawLinks() {
+      linksSvg.replaceChildren();routeVisuals=[];
+      const addLane=(edge,arc,offset,flow,reverseLane=false)=>{
+        const d=arcD(arc,offset);
+        const base=document.createElementNS(SVG_NS,'path');
+        base.setAttribute('d',d);base.setAttribute('class','route-base');
+        base.setAttribute('vector-effect','non-scaling-stroke');
+        const moving=document.createElementNS(SVG_NS,'path');
+        moving.setAttribute('d',d);moving.setAttribute('class','route-flow');
+        moving.setAttribute('vector-effect','non-scaling-stroke');
+        moving.dataset.flow=flow;
+        linksSvg.append(base,moving);
+        routeVisuals.push({edge,base,moving,reverseLane});
+      };
+      for(const {edge,arc,offset=0,reversed=false} of paths){
+        let flow=reversed?'reverse':'forward';
+        if(edge.direction==='reverse')flow=flow==='forward'?'reverse':'forward';
+        if(edge.direction==='bidirectional'){
+          addLane(edge,arc,-2.5,flow);
+          addLane(edge,arc,2.5,flow==='forward'?'reverse':'forward',true);
+        }else addLane(edge,arc,offset,flow);
+      }
+    }
+    function refreshLinks() {
+      for(const {edge,base,moving,reverseLane} of routeVisuals){
+        const status=edge.kind==='dependency'?state.states[edge.to]:
+          edge.direct_ssh?state.element_states?.[edge.id]?.[
+            reverseLane||edge.direction==='reverse'?'reverse':'forward']:
+            state.routes?.[edge.id]||'unknown';
+        const online=status==='online';
+        const overlay=state.path_kinds?.[edge.id]==='overlay';
+        base.setAttribute('stroke',online?'#218a69':'#89929b');
+        base.setAttribute('stroke-opacity',online?'.85':'.32');
+        moving.style.stroke='#72dcc0';
+        base.dataset.pathKind=state.path_kinds?.[edge.id]||'unknown';
+        moving.style.display=online&&edge.direct_ssh?'':'none';
+      }
+    }
+    function sendScale(record) {
+      if(!record.ready||record.scale===currentScale)return;
+      record.scale=currentScale;
+      record.frame.contentWindow.postMessage(
+        {agentorchCard:true,type:'scale',scale:currentScale},location.origin);
+    }
+    function sendCard(record) {
+      if(!record.ready)return;
+      const {node,frame}=record;
+      const {x,y,card_width,card_height,...displayNode}=node;
+      const payload={
+        node:displayNode,online:state.states[node.id]==='online',
+        childrenCount:graph.nodes.filter(child=>child.parent===node.id).length,
+        expanded:expanded.has(node.id)};
+      const signature=JSON.stringify(payload);
+      if(signature===record.signature)return;
+      record.signature=signature;
+      frame.contentWindow.postMessage({agentorchCard:true,type:'render',payload},location.origin);
+    }
+    function renderCards() {
+      const visibleNodes=graph.nodes.filter(visible);
+      const wanted=new Set(visibleNodes.map(node=>node.id));
+      for(const [id,record] of cards)if(!wanted.has(id)){
+        record.wrapper.remove();cards.delete(id);
+      }
+      for(const node of visibleNodes){
+        let record=cards.get(node.id);
+        if(!record){
+          const wrapper=document.createElement('div');wrapper.className='part';
+          wrapper.dataset.name=node.name;wrapper.dataset.type=node.type||'computer';
+          const frame=document.createElement('iframe');frame.className='card-frame';
+          frame.title=node.mnemonic;
+          frame.addEventListener('load',()=>{
+            wrapper.dataset.loads=String(Number(wrapper.dataset.loads||0)+1);
+          });
+          frame.src='/card.html';
+          const b=box(node);
+          Object.assign(wrapper.style,{left:b.left+'px',top:b.top+'px',
+            width:b.width+'px',height:b.height+'px'});
+          wrapper.append(frame);cardsLayer.append(wrapper);
+          record={node,wrapper,frame,ready:false};cards.set(node.id,record);
+        }
+        record.node=node;
+        const b=box(node);
+        Object.assign(record.wrapper.style,{left:b.left+'px',top:b.top+'px',
+          width:b.width+'px',height:b.height+'px'});
+        record.wrapper.dataset.state=state.states[node.id]||'unknown';
+        sendCard(record);
+      }
+    }
+    function showDetail(node) {
+      if(node.type==='cluster'){
+        const manager=graph.clusters?.[node.name]?.manager;
+        if(manager){expanded.add(node.id);
+          sessionStorage.setItem('agentorch-expanded',JSON.stringify([...expanded]));
+          render();node=by(manager)||node;}
+      }
+      detailNode=node.id;
+      detailView.style.display='block';
+      updateDetail();
+    }
+    function updateDetail() {
+      if(!detailReady||!detailNode)return;
+      const node=by(detailNode);
+      if(!node)return;
+      const links=[...new Set(graph.edges.filter(edge=>edge.direct_ssh&&
+        (edge.from===node.id||edge.to===node.id))
+        .map(edge=>by(edge.from===node.id?edge.to:edge.from)?.mnemonic).filter(Boolean))];
+      detailView.contentWindow.postMessage({agentorchDetail:true,type:'render',
+        payload:{node,links,status:state.states[node.id]||'unknown',
+          clusterOptions:Object.entries(graph.clusters||{}).map(([id,cluster])=>({id,name:cluster.name||id})),
+          projectOptions:Object.entries(graph.projects||{}).map(([id,project])=>({id,name:project.name||id}))}},location.origin);
+    }
+    window.addEventListener('message',event=>{
+      if(event.origin!==location.origin||event.source!==detailView.contentWindow||
+        !event.data?.agentorchDetail)return;
+      if(event.data.type==='ready'){detailReady=true;updateDetail();}
+      if(event.data.type==='close'){
+        detailView.style.display='none';detailNode=null;
+        detailView.contentWindow.postMessage({agentorchDetail:true,type:'hide'},location.origin);
+      }
+      if(event.data.type==='renamed'){
+        fetch('/api/graph',{cache:'no-store'}).then(response=>response.json()).then(next=>{
+          graph=next;render();updateDetail();
+        }).catch(()=>{});
+      }
+      if(event.data.type==='connect'&&detailNode){
+        const node=by(detailNode);if(!node?.rdp_available)return;
+        fetch('/api/rdp/connect',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({node:node.id})}).then(async response=>{
+            const result=await response.json();
+            detailView.contentWindow.postMessage({agentorchDetail:true,type:'notice',
+              message:response.ok?'RDP 已启动':result.error||'RDP 连接失败'},location.origin);
+        }).catch(()=>detailView.contentWindow.postMessage({agentorchDetail:true,type:'notice',
+          message:'RDP 连接请求失败'},location.origin));
+      }
+    });
+    window.addEventListener('message',async event=>{
+      if(event.origin!==location.origin||!event.data?.agentorchCard)return;
+      const record=[...cards.values()].find(item=>item.frame.contentWindow===event.source);
+      if(!record)return;
+      const node=record.node;
+      if(event.data.type==='ready'){
+        record.ready=true;record.wrapper.dataset.mounted='true';
+        sendScale(record);sendCard(record);
+      }
+      else if(event.data.type==='expand'){
+        if(expanded.has(node.id))expanded.delete(node.id);else expanded.add(node.id);
+        sessionStorage.setItem('agentorch-expanded',JSON.stringify([...expanded]));
+        render();
+      }else if(event.data.type==='detail'){
+        showDetail(node);
+      }else if(event.data.type==='connect'){
+        if(!node.rdp_available||state.states[node.id]!=='online')return;
+        try {
+          const response=await fetch('/api/rdp/connect',{method:'POST',
+            headers:{'Content-Type':'application/json'},body:JSON.stringify({node:node.id})});
+          const result=await response.json();
+          const message=response.ok?`${node.mnemonic}：RDP 已启动`:
+            `${node.mnemonic}：${result.error||'连接失败'}`;
+          showDetail(node);
+          detailView.contentWindow?.postMessage({agentorchDetail:true,type:'notice',message},location.origin);
+        } catch {
+          showDetail(node);
+          detailView.contentWindow?.postMessage({agentorchDetail:true,type:'notice',
+            message:`${node.mnemonic}：连接请求失败`},location.origin);
+        }
+        record.frame.contentWindow?.postMessage({agentorchCard:true,type:'connect-result'},location.origin);
+      }else if(event.data.type==='wheel'&&Number.isFinite(event.data.deltaY))zoomBy(event.data.deltaY);
+    });
+    function render() {
+      framesSvg.replaceChildren();linksSvg.replaceChildren();
+      world.querySelectorAll('.subnet-frame').forEach(frame=>frame.remove());
+      buildPaths();
+      drawSubnets();
+      drawLinks();
+      renderCards();
+      fit();refreshCards();
+    }
+    function refreshCards() {
+      renderCards();
+      refreshLinks();
+      updateDetail();
+    }
+    async function refresh() {
+      if(refreshing)return;
+      refreshing=true;
+      try { state=await(await fetch('/api/state',{cache:'no-store'})).json();refreshCards(); }
+      catch {} finally { refreshing=false; }
+    }
+    view.addEventListener('pointerdown',event=>{
+      if(event.target.closest('.part, #project-filter'))return;
+      view.setPointerCapture(event.pointerId);drag={x:event.clientX,y:event.clientY,dx,dy};
+    });
+    view.addEventListener('pointermove',event=>{
+      if(!drag)return;dx=drag.dx+event.clientX-drag.x;dy=drag.dy+event.clientY-drag.y;fit();
+    });
+    view.addEventListener('pointerup',()=>drag=null);
+    function zoomBy(deltaY){
+      zoom=Math.max(.5,Math.min(3,zoom*(deltaY<0?1.1:.9)));fit();
+      clearTimeout(relayoutTimer);relayoutTimer=setTimeout(render,120);
+    }
+    view.addEventListener('wheel',event=>{if(event.target.closest('#project-filter'))return;
+      event.preventDefault();zoomBy(event.deltaY);},{passive:false});
+    let resizeTimer,relayoutTimer;
+    new ResizeObserver(()=>{
+      fit();clearTimeout(resizeTimer);
+      resizeTimer=setTimeout(()=>{if(graph.nodes.length)render();},150);
+    }).observe(view);
+    async function init() {
+      graph=await(await fetch('/api/graph',{cache:'no-store'})).json();
+      for(const [id,project] of Object.entries(graph.projects||{}))
+        projectSelect.add(new Option(project.name||id,id));
+      render();await refresh();setInterval(refresh,10000);
+      const source=await fetch('/api/frontend-version',{cache:'no-store'}).then(r=>r.text());
+      setInterval(async()=>{
+        try {
+          const current=await fetch('/api/frontend-version',{cache:'no-store'}).then(r=>r.text());
+          if(current!==source)location.reload();
+        } catch {}
+      },3000);
+    }
+    window.addEventListener('pageshow',event=>{if(event.persisted)refresh();});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+    projectSelect.addEventListener('change',()=>{projectFilter=projectSelect.value;render();});
+    init();
+  </script>
+</body>
+</html>
