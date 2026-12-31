@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "hosts": [
+    {"id": "controller", "os": "linux", "capabilities": ["git", "python"], "services": []},
+    {"id": "builder", "os": "windows", "capabilities": ["visual-studio", "cuda"], "services": ["ssh", "rdp"]},
+    {"id": "relay", "os": "linux", "capabilities": [], "services": ["ssh"]}
+  ],
+  "routes": [
+    {"id": "direct-builder", "from": "controller", "to": "builder", "transport": "ssh", "priority": 10},
+    {"id": "via-relay-1", "from": "controller", "to": "relay", "transport": "ssh", "priority": 20},
+    {"id": "via-relay-2", "from": "relay", "to": "builder", "transport": "ssh", "priority": 20}
+  ]
+}

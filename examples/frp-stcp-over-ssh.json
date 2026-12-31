@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "connection_method": "frp_stcp_over_ssh_local_forward",
+  "ssh_forward": {
+    "ssh": "ssh",
+    "host": "relay.example.invalid",
+    "port": 22,
+    "user": "restricted-tunnel",
+    "identity_file": "/private/path/tunnel_key",
+    "known_hosts_file": "/private/path/known_hosts",
+    "host_key_algorithms": "ssh-ed25519",
+    "alive_interval": 30,
+    "alive_failures": 3,
+    "forwards": [
+      {
+        "direction": "local",
+        "bind": "127.0.0.1",
+        "listen_port": 7000,
+        "target_host": "127.0.0.1",
+        "target_port": 7000
+      }
+    ]
+  },
+  "frp_service": {
+    "mode": "stcp_server",
+    "server_endpoint": "127.0.0.1",
+    "server_port": 7000,
+    "service_name": "private-ssh",
+    "target_host": "127.0.0.1",
+    "target_port": 22,
+    "token_ref": "secret-provider:frp-token",
+    "shared_secret_ref": "secret-provider:stcp-secret"
+  },
+  "visitor_probe": {
+    "mode": "stcp_visitor_then_ssh_identity",
+    "bind_endpoint": "127.0.0.1",
+    "bind_port": 16023,
+    "expected_hostname": "example-host"
+  }
+}

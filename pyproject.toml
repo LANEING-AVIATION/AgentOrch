@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentorch"
+version = "0.1.0"
+description = "Configuration-driven orchestration for heterogeneous agent workstations"
+requires-python = ">=3.10"
+dependencies = ["paramiko>=2.12", "pywinrm>=0.5"]
+
+[project.scripts]
+agentorch = "agentorch.cli:main"
+agentorch-manage = "agentorch.tui:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

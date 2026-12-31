@@ -1,0 +1,5 @@
+{
+  "id": "powershell7",
+  "kind": "powershell",
+  "executable": "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+}

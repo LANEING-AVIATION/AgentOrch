@@ -1,0 +1,15 @@
+[Unit]
+Description=AgentOrch reverse SSH tunnel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bash /opt/agentorch/reverse_ssh.sh /etc/agentorch/reverse-ssh.profile
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=0
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

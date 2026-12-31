@@ -1,0 +1,18 @@
+{
+  "ssh": "ssh",
+  "host": "relay.example.invalid",
+  "port": 22,
+  "user": "relay",
+  "identity_file": "/private/path/relay_key",
+  "known_hosts_file": "/private/path/known_hosts",
+  "alive_interval": 30,
+  "alive_failures": 3,
+  "forwards": [
+    {
+      "bind": "127.0.0.1",
+      "remote_port": 16022,
+      "target_host": "127.0.0.1",
+      "target_port": 22
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "schema_version": 0,
+  "purpose": "Design fixture; not yet loaded by AgentOrch M0",
+  "nodes": [
+    {
+      "id": "controller",
+      "security_role": "controller",
+      "runtimes": {"native": true, "ros2": {"declared": true, "distribution": "example"}},
+      "interconnect": {
+        "builder": [{"service": "ssh", "transport": "ssh", "via": ["vps"]}],
+        "solver": [{"service": "ssh", "transport": "ssh", "via": ["builder"]}]
+      },
+      "egress": {"methods": ["direct"], "probe_targets": ["baidu_https", "google_https", "github_https"]},
+      "credential_refs": ["controller-ssh"]
+    },
+    {
+      "id": "builder",
+      "security_role": "worker",
+      "runtimes": {"native": true, "ros2": {"declared": false}},
+      "interconnect": {"controller": [], "solver": [{"service": "ssh", "transport": "ssh", "via": []}]},
+      "egress": {"methods": ["controller_artifact_relay", "approved_lan_relay"], "probe_targets": ["baidu_https", "google_https", "github_https"]},
+      "credential_refs": []
+    },
+    {
+      "id": "solver",
+      "security_role": "worker",
+      "runtimes": {"native": true, "ros2": {"declared": false}},
+      "interconnect": {"controller": [], "builder": []},
+      "egress": {"methods": ["approved_lan_relay"], "probe_targets": ["baidu_https", "google_https", "github_https"]},
+      "credential_refs": []
+    }
+  ]
+}
